@@ -1,0 +1,754 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ==================== USER MANAGEMENT ====================
+
+model User {
+  id                String   @id @default(uuid())
+  firstName         String   @map("first_name")
+  secondName        String   @map("second_name")
+  thirdName         String?  @map("third_name")
+  lastName          String   @map("last_name")
+  unofficialName    String?  @map("unofficial_name")
+  email             String   @unique
+  phone             String?
+  passwordHash      String   @map("password_hash")
+  
+  // Student specific fields
+  grade             String?
+  gender            String?
+  specialization    String?
+  governorate       String?
+  
+  // Parent information
+  parentName        String?  @map("parent_name")
+  parentPhone       String?  @map("parent_phone")
+  relationship      String?
+  
+  // Profile
+  avatarUrl         String?  @map("avatar_url")
+  bio               String?
+  
+  // Verification
+  emailVerified     Boolean  @default(false) @map("email_verified")
+  phoneVerified     Boolean  @default(false) @map("phone_verified")
+  emailVerifiedAt   DateTime? @map("email_verified_at")
+  phoneVerifiedAt   DateTime? @map("phone_verified_at")
+  
+  // Security
+  deviceFingerprint String?  @map("device_fingerprint")
+  lastLogin         DateTime? @map("last_login")
+  loginAttempts     Int      @default(0) @map("login_attempts")
+  lockedUntil       DateTime? @map("locked_until")
+  
+  // Status
+  isActive          Boolean  @default(true) @map("is_active")
+  isDeleted         Boolean  @default(false) @map("is_deleted")
+  deletedAt         DateTime? @map("deleted_at")
+  
+  // Role
+  role              UserRole @default(STUDENT)
+  
+  // Timestamps
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+  
+  // Relations
+  enrollments       Enrollment[]
+  progress          Progress[]
+  quizAttempts      QuizAttempt[]
+  certificates      Certificate[]
+  payments          Payment[]
+  notifications     Notification[]
+  messagesSent      Message[] @relation("SentMessages")
+  messagesReceived  Message[] @relation("ReceivedMessages")
+  sessions          UserSession[]
+  
+  // Teacher specific relations
+  coursesTaught     Course[] @relation("TeacherCourses")
+  
+  @@index([email])
+  @@index([role])
+  @@index([isActive])
+  @@map("users")
+}
+
+model UserSession {
+  id           String    @id @default(uuid())
+  userId       String    @map("user_id")
+  token        String    @unique
+  refreshToken String?   @map("refresh_token")
+  ipAddress    String?   @map("ip_address")
+  userAgent    String?   @map("user_agent")
+  deviceInfo   String?   @map("device_info")
+  expiresAt    DateTime  @map("expires_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  lastActive   DateTime  @default(now()) @map("last_active")
+  isRevoked    Boolean   @default(false) @map("is_revoked")
+  
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@index([userId])
+  @@index([token])
+  @@map("user_sessions")
+}
+
+// ==================== COURSES & CONTENT ====================
+
+model Course {
+  id                String   @id @default(uuid())
+  title             String
+  description       String?  @db.Text
+  shortDescription  String?  @map("short_description") @db.VarChar(500)
+  
+  // Media
+  thumbnailUrl      String?  @map("thumbnail_url")
+  previewVideoUrl   String?  @map("preview_video_url")
+  bannerUrl         String?  @map("banner_url")
+  
+  // Pricing
+  price             Decimal  @db.Decimal(10, 2)
+  discountPrice     Decimal? @map("discount_price") @db.Decimal(10, 2)
+  discountExpiry    DateTime? @map("discount_expiry")
+  
+  // Categorization
+  grade             String?
+  subject           String   @default("Physics")
+  semester          String?
+  academicYear      String   @map("academic_year")
+  
+  // Content stats
+  durationHours     Int      @default(0) @map("duration_hours")
+  lessonsCount      Int      @default(0) @map("lessons_count")
+  
+  // Engagement stats
+  enrollmentCount   Int      @default(0) @map("enrollment_count")
+  averageRating     Decimal  @default(0) @map("average_rating") @db.Decimal(3, 2)
+  totalReviews      Int      @default(0) @map("total_reviews")
+  
+  // Status
+  isPublished       Boolean  @default(false) @map("is_published")
+  isFeatured        Boolean  @default(false) @map("is_featured")
+  isFree            Boolean  @default(false) @map("is_free")
+  publishedAt       DateTime? @map("published_at")
+  
+  // Teacher
+  teacherId         String   @map("teacher_id")
+  teacher           User     @relation("TeacherCourses", fields: [teacherId], references: [id])
+  
+  // Timestamps
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+  
+  // Relations
+  units             Unit[]
+  enrollments       Enrollment[]
+  reviews           Review[]
+  certificates      Certificate[]
+  
+  @@index([grade])
+  @@index([subject])
+  @@index([isPublished])
+  @@index([teacherId])
+  @@map("courses")
+}
+
+model Unit {
+  id          String   @id @default(uuid())
+  courseId    String   @map("course_id")
+  title       String
+  description String?  @db.Text
+  orderIndex  Int      @map("order_index")
+  isPublished Boolean  @default(true) @map("is_published")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+  
+  course      Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  lessons     Lesson[]
+  
+  @@index([courseId])
+  @@index([orderIndex])
+  @@map("units")
+}
+
+model Lesson {
+  id              String   @id @default(uuid())
+  unitId          String   @map("unit_id")
+  title           String
+  description     String?  @db.Text
+  orderIndex      Int      @map("order_index")
+  
+  // Video content
+  videoUrl        String?  @map("video_url")
+  videoDuration   Int      @default(0) @map("video_duration") // in seconds
+  videoQuality    String?  @map("video_quality")
+  
+  // Additional content
+  transcript      String?  @db.Text
+  attachments     Attachment[]
+  
+  // Interactive content
+  hasQuiz         Boolean  @default(false) @map("has_quiz")
+  hasExercise     Boolean  @default(false) @map("has_exercise")
+  
+  // Status
+  isPublished     Boolean  @default(true) @map("is_published")
+  isPreview       Boolean  @default(false) @map("is_preview")
+  
+  // DRM
+  drmEnabled      Boolean  @default(true) @map("drm_enabled")
+  encryptionKey   String?  @map("encryption_key")
+  
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+  
+  unit            Unit     @relation(fields: [unitId], references: [id], onDelete: Cascade)
+  progress        Progress[]
+  quizzes         Quiz[]
+  
+  @@index([unitId])
+  @@index([orderIndex])
+  @@map("lessons")
+}
+
+model Attachment {
+  id          String   @id @default(uuid())
+  lessonId    String   @map("lesson_id")
+  title       String
+  fileUrl     String   @map("file_url")
+  fileType    String   @map("file_type")
+  fileSize    Int      @map("file_size") // in bytes
+  isProtected Boolean  @default(true) @map("is_protected")
+  downloadCount Int    @default(0) @map("download_count")
+  createdAt   DateTime @default(now()) @map("created_at")
+  
+  lesson      Lesson   @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  
+  @@index([lessonId])
+  @@map("attachments")
+}
+
+// ==================== ENROLLMENTS & PROGRESS ====================
+
+model Enrollment {
+  id                  String   @id @default(uuid())
+  userId              String   @map("user_id")
+  courseId            String   @map("course_id")
+  paymentId           String?  @map("payment_id")
+  
+  // Enrollment details
+  enrollmentDate      DateTime @default(now()) @map("enrollment_date")
+  expiryDate          DateTime? @map("expiry_date")
+  enrollmentType      EnrollmentType @default(SINGLE) @map("enrollment_type")
+  
+  // Progress
+  completionPercentage Decimal @default(0) @map("completion_percentage") @db.Decimal(5, 2)
+  totalTimeSpent      Int      @default(0) @map("total_time_spent") // in minutes
+  lastAccessed        DateTime? @map("last_accessed")
+  isCompleted         Boolean  @default(false) @map("is_completed")
+  completedAt         DateTime? @map("completed_at")
+  
+  // Certificate
+  certificateIssued   Boolean  @default(false) @map("certificate_issued")
+  certificateUrl      String?  @map("certificate_url")
+  certificateIssuedAt DateTime? @map("certificate_issued_at")
+  
+  // Status
+  isActive            Boolean  @default(true) @map("is_active")
+  suspendedAt         DateTime? @map("suspended_at")
+  suspensionReason    String?  @map("suspension_reason")
+  
+  createdAt           DateTime @default(now()) @map("created_at")
+  updatedAt           DateTime @updatedAt @map("updated_at")
+  
+  user                User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  course              Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  payment             Payment? @relation(fields: [paymentId], references: [id])
+  
+  @@unique([userId, courseId])
+  @@index([userId])
+  @@index([courseId])
+  @@map("enrollments")
+}
+
+model Progress {
+  id              String   @id @default(uuid())
+  userId          String   @map("user_id")
+  lessonId        String   @map("lesson_id")
+  
+  // Progress tracking
+  isCompleted     Boolean  @default(false) @map("is_completed")
+  completedAt     DateTime? @map("completed_at")
+  watchTime       Int      @default(0) @map("watch_time") // in seconds
+  lastPosition    Int      @default(0) @map("last_position") // video position
+  
+  // Engagement
+  notes           String?  @db.Text
+  bookmarks       String[] // array of timestamps
+  
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+  
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lesson          Lesson   @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  
+  @@unique([userId, lessonId])
+  @@index([userId])
+  @@index([lessonId])
+  @@map("progress")
+}
+
+// ==================== QUIZZES & ASSESSMENTS ====================
+
+model Quiz {
+  id              String   @id @default(uuid())
+  lessonId        String?  @map("lesson_id")
+  courseId        String?  @map("course_id")
+  
+  title           String
+  description     String?  @db.Text
+  instructions    String?  @db.Text
+  
+  // Quiz settings
+  timeLimit       Int?     @map("time_limit") // in minutes
+  passingScore    Int      @default(60) @map("passing_score") // percentage
+  maxAttempts     Int      @default(3) @map("max_attempts")
+  shuffleQuestions Boolean @default(true) @map("shuffle_questions")
+  showCorrectAnswers Boolean @default(true) @map("show_correct_answers")
+  
+  // Type
+  quizType        QuizType @default(LESSON)
+  
+  // Status
+  isPublished     Boolean  @default(false) @map("is_published")
+  
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+  
+  questions       Question[]
+  attempts        QuizAttempt[]
+  
+  @@index([lessonId])
+  @@index([courseId])
+  @@map("quizzes")
+}
+
+model Question {
+  id              String   @id @default(uuid())
+  quizId          String   @map("quiz_id")
+  
+  questionText    String   @map("question_text") @db.Text
+  questionType    QuestionType @map("question_type")
+  
+  // For multiple choice
+  options         Json?    // array of {id, text, isCorrect}
+  
+  // For true/false
+  correctAnswer   Boolean? @map("correct_answer")
+  
+  // For essay/short answer
+  modelAnswer     String?  @map("model_answer") @db.Text
+  
+  // Scoring
+  points          Int      @default(1)
+  partialCredit   Boolean  @default(false) @map("partial_credit")
+  
+  // Order
+  orderIndex      Int      @map("order_index")
+  
+  // Explanation
+  explanation     String?  @db.Text
+  hint            String?
+  
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+  
+  quiz            Quiz     @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  answers         Answer[]
+  
+  @@index([quizId])
+  @@map("questions")
+}
+
+model QuizAttempt {
+  id              String   @id @default(uuid())
+  quizId          String   @map("quiz_id")
+  userId          String   @map("user_id")
+  
+  // Attempt details
+  startedAt       DateTime @default(now()) @map("started_at")
+  submittedAt     DateTime? @map("submitted_at")
+  timeSpent       Int      @default(0) @map("time_spent") // in seconds
+  
+  // Scoring
+  totalScore      Int      @default(0) @map("total_score")
+  maxScore        Int      @default(0) @map("max_score")
+  percentage      Decimal? @db.Decimal(5, 2)
+  isPassed        Boolean? @map("is_passed")
+  
+  // Status
+  status          AttemptStatus @default(IN_PROGRESS)
+  
+  // Grading
+  gradedBy        String?  @map("graded_by")
+  gradedAt        DateTime? @map("graded_at")
+  feedback        String?  @db.Text
+  
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+  
+  quiz            Quiz     @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  answers         Answer[]
+  
+  @@index([quizId])
+  @@index([userId])
+  @@map("quiz_attempts")
+}
+
+model Answer {
+  id              String   @id @default(uuid())
+  attemptId       String   @map("attempt_id")
+  questionId      String   @map("question_id")
+  
+  // Answer content
+  selectedOptions Json?    @map("selected_options") // for multiple choice
+  textAnswer      String?  @map("text_answer") @db.Text
+  booleanAnswer   Boolean? @map("boolean_answer")
+  
+  // Grading
+  score           Int?
+  maxScore        Int      @map("max_score")
+  isCorrect       Boolean? @map("is_correct")
+  feedback        String?  @db.Text
+  
+  // Manual grading
+  gradedBy        String?  @map("graded_by")
+  gradedAt        DateTime? @map("graded_at")
+  
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+  
+  attempt         QuizAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  question        Question    @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  
+  @@unique([attemptId, questionId])
+  @@map("answers")
+}
+
+// ==================== PAYMENTS ====================
+
+model Payment {
+  id              String   @id @default(uuid())
+  userId          String   @map("user_id")
+  
+  // Payment details
+  amount          Decimal  @db.Decimal(10, 2)
+  currency        String   @default("EGP")
+  
+  // Items
+  courseId        String?  @map("course_id")
+  paymentType     PaymentType @map("payment_type")
+  description     String?
+  
+  // Payment method
+  paymentMethod   PaymentMethod @map("payment_method")
+  paymentProvider String?  @map("payment_provider")
+  transactionId   String?  @map("transaction_id") @unique
+  
+  // Status
+  status          PaymentStatus @default(PENDING)
+  paidAt          DateTime? @map("paid_at")
+  
+  // Refund
+  refundedAmount  Decimal? @map("refunded_amount") @db.Decimal(10, 2)
+  refundedAt      DateTime? @map("refunded_at")
+  refundReason    String?  @map("refund_reason")
+  
+  // Invoice
+  invoiceNumber   String?  @unique @map("invoice_number")
+  invoiceUrl      String?  @map("invoice_url")
+  
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+  
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  enrollments     Enrollment[]
+  
+  @@index([userId])
+  @@index([status])
+  @@map("payments")
+}
+
+// ==================== CERTIFICATES ====================
+
+model Certificate {
+  id              String   @id @default(uuid())
+  userId          String   @map("user_id")
+  courseId        String   @map("course_id")
+  
+  // Certificate details
+  certificateNumber String @unique @map("certificate_number")
+  templateId      String   @map("template_id")
+  
+  // Content
+  studentName     String   @map("student_name")
+  courseName      String   @map("course_name")
+  completionDate  DateTime @map("completion_date")
+  grade           String?
+  
+  // Files
+  pdfUrl          String   @map("pdf_url")
+  verifyUrl       String   @map("verify_url")
+  
+  // Verification
+  isVerified      Boolean  @default(false) @map("is_verified")
+  verifiedAt      DateTime? @map("verified_at")
+  verifiedBy      String?  @map("verified_by")
+  
+  // QR Code
+  qrCodeUrl       String?  @map("qr_code_url")
+  
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+  
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  course          Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  
+  @@unique([userId, courseId])
+  @@index([certificateNumber])
+  @@map("certificates")
+}
+
+// ==================== REVIEWS & RATINGS ====================
+
+model Review {
+  id              String   @id @default(uuid())
+  courseId        String   @map("course_id")
+  userId          String   @map("user_id")
+  
+  rating          Int      // 1-5
+  title           String?
+  comment         String?  @db.Text
+  
+  // Moderation
+  isApproved      Boolean  @default(true) @map("is_approved")
+  isReported      Boolean  @default(false) @map("is_reported")
+  reportedReason  String?  @map("reported_reason")
+  
+  // Engagement
+  helpfulCount    Int      @default(0) @map("helpful_count")
+  
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+  
+  course          Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  
+  @@unique([courseId, userId])
+  @@index([courseId])
+  @@map("reviews")
+}
+
+// ==================== COMMUNICATION ====================
+
+model Message {
+  id              String   @id @default(uuid())
+  senderId        String   @map("sender_id")
+  receiverId      String   @map("receiver_id")
+  
+  subject         String?
+  content         String   @db.Text
+  
+  // Type
+  messageType     MessageType @default(DIRECT) @map("message_type")
+  
+  // Status
+  isRead          Boolean  @default(false) @map("is_read")
+  readAt          DateTime? @map("read_at")
+  
+  // Attachments
+  attachments     Json?    // array of {name, url, type}
+  
+  // Related to
+  courseId        String?  @map("course_id")
+  lessonId        String?  @map("lesson_id")
+  
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+  
+  sender          User     @relation("SentMessages", fields: [senderId], references: [id], onDelete: Cascade)
+  receiver        User     @relation("ReceivedMessages", fields: [receiverId], references: [id], onDelete: Cascade)
+  
+  @@index([senderId])
+  @@index([receiverId])
+  @@index([isRead])
+  @@map("messages")
+}
+
+model Notification {
+  id              String   @id @default(uuid())
+  userId          String   @map("user_id")
+  
+  title           String
+  content         String   @db.Text
+  
+  // Type
+  type            NotificationType
+  
+  // Action
+  actionUrl       String?  @map("action_url")
+  actionText      String?  @map("action_text")
+  
+  // Status
+  isRead          Boolean  @default(false) @map("is_read")
+  readAt          DateTime? @map("read_at")
+  
+  // Related entities
+  relatedId       String?  @map("related_id")
+  relatedType     String?  @map("related_type")
+  
+  createdAt       DateTime @default(now()) @map("created_at")
+  
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@index([userId])
+  @@index([isRead])
+  @@map("notifications")
+}
+
+// ==================== ANNOUNCEMENTS ====================
+
+model Announcement {
+  id              String   @id @default(uuid())
+  title           String
+  content         String   @db.Text
+  
+  // Target audience
+  targetRoles     UserRole[] @map("target_roles")
+  targetGrades    String[]   @map("target_grades")
+  
+  // Priority
+  priority        Priority @default(NORMAL)
+  
+  // Schedule
+  publishAt       DateTime @default(now()) @map("publish_at")
+  expireAt        DateTime? @map("expire_at")
+  
+  // Status
+  isPublished     Boolean  @default(true) @map("is_published")
+  
+  // Author
+  createdBy       String   @map("created_by")
+  
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+  
+  @@index([isPublished])
+  @@index([publishAt])
+  @@map("announcements")
+}
+
+// ==================== ENUMS ====================
+
+enum UserRole {
+  STUDENT
+  TEACHER
+  ADMIN
+  SUPER_ADMIN
+  ASSISTANT
+}
+
+enum EnrollmentType {
+  SINGLE
+  BUNDLE
+  SUBSCRIPTION
+  FREE
+}
+
+enum QuizType {
+  LESSON
+  UNIT
+  MIDTERM
+  FINAL
+  PRACTICE
+}
+
+enum QuestionType {
+  MULTIPLE_CHOICE
+  TRUE_FALSE
+  SHORT_ANSWER
+  ESSAY
+  MATCHING
+  FILL_IN_BLANK
+}
+
+enum AttemptStatus {
+  IN_PROGRESS
+  SUBMITTED
+  GRADING
+  COMPLETED
+  EXPIRED
+}
+
+enum PaymentType {
+  COURSE
+  BUNDLE
+  SUBSCRIPTION
+  SERVICE
+  REFUND
+}
+
+enum PaymentMethod {
+  CREDIT_CARD
+  DEBIT_CARD
+  FAWRY
+  VODAFONE_CASH
+  ETISALAT_CASH
+  ORANGE_CASH
+  BANK_TRANSFER
+  WALLET
+}
+
+enum PaymentStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+  CANCELLED
+  REFUNDED
+  PARTIALLY_REFUNDED
+}
+
+enum MessageType {
+  DIRECT
+  COURSE
+  SUPPORT
+  ANNOUNCEMENT
+}
+
+enum NotificationType {
+  COURSE_UPDATE
+  NEW_LESSON
+  QUIZ_AVAILABLE
+  GRADE_PUBLISHED
+  CERTIFICATE_AVAILABLE
+  PAYMENT_SUCCESS
+  PAYMENT_FAILED
+  SUBSCRIPTION_EXPIRING
+  ANNOUNCEMENT
+  MESSAGE
+  SYSTEM
+}
+
+enum Priority {
+  LOW
+  NORMAL
+  HIGH
+  URGENT
+}
